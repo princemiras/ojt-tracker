@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#4f46e5" />
+    <title>OJT Tracker · Login</title>
+    <link rel="stylesheet" href="css/styles.css" />
+  </head>
+  <body class="auth-body">
+    <main class="auth-wrap">
+      <div class="auth-brand">
+        <div class="auth-logo" id="logo"></div>
+        <h1>OJT Tracker</h1>
+        <p>Student internship hours monitoring</p>
+      </div>
+
+      <div id="setup-banner" class="note note-warn" hidden>
+        <span>Firebase is not connected yet. Open <code>js/firebase-config.js</code> and paste your Firebase settings (README, Step 3).</span>
+      </div>
+
+      <section class="card auth-card">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab active" data-tab="login" role="tab">Log in</button>
+          <button type="button" class="tab" data-tab="register" role="tab">Register</button>
+        </div>
+
+        <!-- LOGIN -->
+        <form id="login-form" class="form" data-panel="login" novalidate>
+          <div class="field"><label for="l-email">Email address</label><input id="l-email" name="email" type="email" autocomplete="email" required /></div>
+          <div class="field"><label for="l-pass">Password</label>
+            <div class="pw-wrap"><input id="l-pass" name="password" type="password" autocomplete="current-password" required /><button type="button" class="pw-toggle" data-toggle-pw="l-pass">Show</button></div></div>
+          <p class="form-error" data-error role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" data-submit>Log in</button>
+          <button type="button" class="link-btn" data-forgot>Forgot password?</button>
+        </form>
+
+        <!-- FORGOT PASSWORD -->
+        <form id="forgot-form" class="form" data-panel="forgot" hidden novalidate>
+          <p class="muted">Enter your email and we will send you a link to reset your password.</p>
+          <div class="field"><label for="f-email">Email address</label><input id="f-email" name="email" type="email" autocomplete="email" required /></div>
+          <p class="form-error" data-error role="alert" hidden></p>
+          <p class="form-success" data-success role="status" hidden></p>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" data-submit>Send reset link</button>
+          <button type="button" class="link-btn" data-back>Back to log in</button>
+        </form>
+
+        <!-- REGISTER -->
+        <form id="register-form" class="form" data-panel="register" hidden novalidate>
+          <div class="field"><label for="r-name">Complete name</label><input id="r-name" name="fullName" autocomplete="name" required /></div>
+          <div class="field-row">
+            <div class="field"><label for="r-id">Student ID</label><input id="r-id" name="studentId" required /></div>
+            <div class="field"><label for="r-hours">Required OJT hours</label><input id="r-hours" name="requiredHours" type="number" min="1" step="any" value="486" inputmode="decimal" required /></div>
+          </div>
+          <div class="field"><label for="r-email">Email address</label><input id="r-email" name="email" type="email" autocomplete="email" required /></div>
+          <div class="field"><label for="r-school">School</label><input id="r-school" name="school" required /></div>
+          <div class="field"><label for="r-course">Course / Program</label><input id="r-course" name="course" required /></div>
+          <div class="field"><label for="r-company">OJT company / establishment</label><input id="r-company" name="company" required /></div>
+          <div class="field-row">
+            <div class="field"><label for="r-pass">Password</label><input id="r-pass" name="password" type="password" minlength="8" autocomplete="new-password" required /></div>
+            <div class="field"><label for="r-confirm">Confirm password</label><input id="r-confirm" name="confirm" type="password" autocomplete="new-password" required /></div>
+          </div>
+          <small class="field-help">At least 8 characters.</small>
+          <p class="form-error" data-error role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-lg btn-block" data-submit>Create account</button>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="js/auth.js"></script>
+  </body>
+</html>

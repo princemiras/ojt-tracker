@@ -1,0 +1,10 @@
+{
+  "name": "ojt-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OJT Hours Monitoring and Tracking Web Application (HTML, CSS, Vanilla JS, Firebase)",
+  "scripts": {
+    "test": "node --test tests/calc.test.mjs"
+  }
+}

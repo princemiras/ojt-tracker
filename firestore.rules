@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// =====================================================================
+// FIRESTORE SECURITY RULES  (paste into Firebase console > Firestore > Rules)
+// Every student can read and write ONLY documents that belong to them.
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isUser(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    // the document being read / changed / deleted belongs to the caller
+    function ownsExisting() {
+      return signedIn() && resource.data.uid == request.auth.uid;
+    }
+    // the document being written claims the caller as owner
+    function ownsIncoming() {
+      return signedIn() && request.resource.data.uid == request.auth.uid;
+    }
+    function validDate(d) {
+      return d is string && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+    function validRecord() {
+      return validDate(request.resource.data.date)
+        && request.resource.data.timeIn is string
+        && request.resource.data.timeOut is string
+        && request.resource.data.remarks is string
+        && request.resource.data.remarks.size() <= 500;
+    }
+
+    // ---- account + profile + settings: document id == user id ----
+    match /users/{userId} {
+      allow read: if isUser(userId);
+      allow create: if isUser(userId) && ownsIncoming();
+      allow update: if isUser(userId) && ownsIncoming();
+      allow delete: if false;
+    }
+
+    match /studentProfiles/{userId} {
+      allow read: if isUser(userId);
+      allow create, update: if isUser(userId) && ownsIncoming();
+      allow delete: if false;
+    }
+
+    match /ojtSettings/{userId} {
+      allow read: if isUser(userId);
+      allow create, update: if isUser(userId) && ownsIncoming()
+        && request.resource.data.requiredHours is number
+        && request.resource.data.requiredHours > 0;
+      allow delete: if false;
+    }
+
+    // ---- daily attendance: id must be {uid}_{date}, and that date must
+    //      not already exist as a previous record (no double counting) ----
+    match /attendance/{recordId} {
+      allow read: if ownsExisting();
+      allow create: if ownsIncoming() && validRecord()
+        && recordId == request.auth.uid + '_' + request.resource.data.date
+        && !exists(/databases/$(database)/documents/previousRecords/$(recordId));
+      allow update: if ownsExisting() && ownsIncoming() && validRecord()
+        && recordId == request.auth.uid + '_' + request.resource.data.date;
+      allow delete: if ownsExisting();
+    }
+
+    match /previousRecords/{recordId} {
+      allow read: if ownsExisting();
+      allow create: if ownsIncoming() && validRecord()
+        && recordId == request.auth.uid + '_' + request.resource.data.date
+        && !exists(/databases/$(database)/documents/attendance/$(recordId));
+      allow update: if ownsExisting() && ownsIncoming() && validRecord()
+        && recordId == request.auth.uid + '_' + request.resource.data.date;
+      allow delete: if ownsExisting();
+    }
+
+    // ---- logbook picture details ----
+    match /logbookUploads/{uploadId} {
+      allow read: if ownsExisting();
+      allow create: if ownsIncoming();
+      allow update: if ownsExisting() && ownsIncoming();
+      allow delete: if ownsExisting();
+    }
+
+    // ---- picture data (only used when USE_FIREBASE_STORAGE = false) ----
+    match /logbookImages/{imageId} {
+      allow read: if ownsExisting();
+      allow create: if ownsIncoming() && request.resource.data.dataUrl is string
+        && request.resource.data.dataUrl.size() < 1000000;
+      allow update: if false;
+      allow delete: if ownsExisting();
+    }
+
+    // everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
