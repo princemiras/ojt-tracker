@@ -1738,3 +1738,138 @@ small,
     print-color-adjust: exact;
   }
 }
+
+/* ---------- 11. review detected attendance (logbook reading) ---------- */
+.rv-group {
+  margin-top: 14px;
+}
+.rv-group header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.rv-group header p {
+  margin: 0;
+}
+.rv-img {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0;
+  overflow: hidden;
+  cursor: zoom-in;
+  display: grid;
+  place-items: center;
+}
+.rv-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rv-big {
+  width: 100%;
+  border-radius: 12px;
+}
+.rv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.review-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.review-row.blocked {
+  border-color: var(--amber);
+  background: var(--amber-soft);
+}
+.rv-include {
+  padding-top: 24px;
+}
+.rv-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rv-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.rv-fields label:first-child {
+  grid-column: 1 / -1;
+}
+.rv-result,
+.rv-chips {
+  grid-column: 1 / -1;
+  font-size: 0.92rem;
+}
+.rv-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rv-chip {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.rv-problem {
+  display: block;
+  color: var(--amber);
+  font-size: 0.85rem;
+  margin-top: 4px;
+}
+.rv-actions {
+  margin-top: 12px;
+}
+.rv-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--surface);
+  padding: 12px 0 4px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .review-row {
+    grid-template-columns: auto 1.4fr 1.3fr;
+    align-items: center;
+  }
+  .rv-fields {
+    grid-template-columns: 1.5fr 1fr 1fr;
+  }
+  .rv-fields label:first-child {
+    grid-column: auto;
+  }
+  .rv-result {
+    grid-column: auto;
+  }
+  .rv-chips {
+    grid-column: 2 / -1;
+  }
+  .rv-footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

@@ -7,8 +7,18 @@ import { isValidYMD } from "../calc.js";
 import { esc, fmtDate, fmtBytes, todayStr, delegate, friendlyError, pluralize } from "../utils.js";
 import { icon } from "../icons.js";
 import { toast, openModal, confirmDialog, openLightbox, emptyState } from "../ui.js";
-import { ACCEPT, validateFile, uploadLogbookImage, replaceLogbookImage, deleteLogbookImage } from "../storageService.js";
+import {
+  ACCEPT,
+  validateFile,
+  uploadLogbookImage,
+  replaceLogbookImage,
+  deleteLogbookImage,
+  getFullImageUrl,
+} from "../storageService.js";
 import * as dbApi from "../db.js";
+import { openReader } from "../ocr.js";
+import { parseLogbookText, dateSpan } from "../logbookParser.js";
+import { openReviewModal } from "../reviewModal.js";
 
 let pending = []; // [{ file, url }]
 let busy = false;
@@ -24,10 +34,12 @@ function sortedUploads() {
 }
 
 function coverageText(u) {
+  if (!u.dateFrom) return "Date not set";
   return u.dateTo && u.dateTo !== u.dateFrom ? `${fmtDate(u.dateFrom)} – ${fmtDate(u.dateTo)}` : fmtDate(u.dateFrom);
 }
 
 function encodedCount(u) {
+  if (!u.dateFrom) return 0;
   const to = u.dateTo || u.dateFrom;
   return state.records.filter((r) => r.date >= u.dateFrom && r.date <= to).length;
 }
@@ -49,9 +61,11 @@ function galleryHtml() {
           <strong>${esc(coverageText(u))}</strong>
           ${u.remarks ? `<p>${esc(u.remarks)}</p>` : ""}
           <span class="muted small">${esc(fmtBytes(u.size))} · ${n ? pluralize(n, "record", "records") + " encoded in this range" : "not encoded yet"}</span>
+          ${u.dateFrom ? "" : `<span class="rv-problem">${icon("alert", 14)} Tap “Read dates” or the edit button to set the date.</span>`}
         </div>
         <div class="photo-actions">
-          <a class="btn btn-ghost btn-sm" href="#/previous?date=${encodeURIComponent(u.dateFrom)}">${icon("book", 16)} Encode</a>
+          <button type="button" class="btn btn-primary btn-sm" data-scan="${esc(u.id)}">${icon("zap", 16)} Read dates</button>
+          <a class="icon-btn" href="#/previous${u.dateFrom ? "?date=" + encodeURIComponent(u.dateFrom) : ""}" aria-label="Encode by hand">${icon("book", 18)}</a>
           <button type="button" class="icon-btn" data-edit="${esc(u.id)}" aria-label="Edit details">${icon("edit", 18)}</button>
           <button type="button" class="icon-btn" data-replace="${esc(u.id)}" aria-label="Replace picture">${icon("upload", 18)}</button>
           <button type="button" class="icon-btn danger" data-delete="${esc(u.id)}" aria-label="Delete picture">${icon("trash", 18)}</button>
@@ -81,8 +95,8 @@ function render() {
       <div><h2>Logbook / DTR Uploads</h2><p class="muted">Keep pictures of your logbook, DTR, or attendance sheets as proof.</p></div>
     </section>
 
-    <div class="note note-info">${icon("info", 18)}<span><strong>Pictures never add hours by themselves.</strong> After uploading, encode each day in
-      <a href="#/previous">Previous OJT Records</a> so the hours are verified by you.</span></div>
+    <div class="note note-info">${icon("info", 18)}<span><strong>Pictures never add hours by themselves.</strong> The website reads the dates and times from
+      your picture and shows them to you first. Hours are credited only after you check and press <em>Save</em>.</span></div>
 
     <section class="card form-card">
       <h3>Add pictures</h3>
@@ -101,15 +115,19 @@ function render() {
       <div data-pending>${pendingHtml()}</div>
 
       <form class="form" data-upload-form novalidate>
-        <div class="field-row">
-          <div class="field"><label for="up-from">Covers from</label><input type="date" id="up-from" name="dateFrom" max="${todayStr()}" required /></div>
+        <label class="toggle"><input type="checkbox" name="autoRead" checked />
+          <span><strong>Read dates and times from the picture automatically</strong>
+            <small>Works best on printed dates. Needs internet the first time. You always review the result before anything is saved.</small></span></label>
+        <div class="field-row" data-dates>
+          <div class="field"><label for="up-from">Covers from <span class="muted" data-from-hint>(optional)</span></label><input type="date" id="up-from" name="dateFrom" max="${todayStr()}" /></div>
           <div class="field"><label for="up-to">Covers until <span class="muted">(optional)</span></label><input type="date" id="up-to" name="dateTo" max="${todayStr()}" /></div>
         </div>
+        <small class="field-help" data-dates-help>Leave the dates empty and the website will use the dates it reads from the picture.</small>
         <div class="field"><label for="up-remarks">Remarks <span class="muted">(optional)</span></label>
           <input type="text" id="up-remarks" name="remarks" maxlength="200" placeholder="e.g. Logbook page 3, week 1 to 2" /></div>
         <p class="form-error" data-error role="alert" hidden></p>
         <div class="form-actions">
-          <button type="submit" class="btn btn-primary btn-lg" data-submit>${icon("upload", 18)} <span>Upload pictures</span></button>
+          <button type="submit" class="btn btn-primary btn-lg" data-submit>${icon("upload", 18)} <span>Upload &amp; read dates</span></button>
         </div>
       </form>
     </section>
@@ -191,42 +209,124 @@ export default {
       pendingEl.innerHTML = pendingHtml();
     });
 
+    // when "read automatically" is off, the student must type the dates
+    const autoBox = form.autoRead;
+    const syncAuto = () => {
+      root.querySelector("[data-from-hint]").textContent = autoBox.checked ? "(optional)" : "(required)";
+      root.querySelector("[data-dates-help]").hidden = !autoBox.checked;
+    };
+    autoBox.addEventListener("change", syncAuto);
+    syncAuto();
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (busy) return;
       showError("");
+      const auto = autoBox.checked;
       const dateFrom = form.dateFrom.value;
       const dateTo = form.dateTo.value;
       if (!pending.length) return showError("Choose at least one picture first.");
-      if (!isValidYMD(dateFrom)) return showError("Enter the first date these pictures cover.");
-      if (dateTo && (!isValidYMD(dateTo) || dateTo < dateFrom)) return showError("“Covers until” must not be before “Covers from”.");
+      if (!auto && !isValidYMD(dateFrom)) return showError("Enter the first date these pictures cover.");
+      if (dateFrom && !isValidYMD(dateFrom)) return showError("“Covers from” is not a valid date.");
+      if (dateTo && (!isValidYMD(dateTo) || (dateFrom && dateTo < dateFrom))) return showError("“Covers until” must not be before “Covers from”.");
 
       busy = true;
       submit.disabled = true;
       submit.classList.add("loading");
       const label = submit.querySelector("span");
       const total = pending.length;
-      let done = 0;
+      const remarks = form.remarks.value.trim();
+      const defaultYear = Number((dateFrom || todayStr()).slice(0, 4));
+      const groups = [];
+      const urlsToFree = [];
       const failed = [];
-      for (const item of [...pending]) {
-        label.textContent = `Uploading ${done + 1} of ${total}…`;
+      let done = 0;
+      let reader = null;
+      let readerError = "";
+
+      for (const [index, item] of [...pending].entries()) {
+        let rows = [];
+        if (auto && !readerError) {
+          try {
+            label.textContent = `Reading picture ${index + 1} of ${total}…`;
+            reader = reader || (await openReader((p) => (label.textContent = `Reading picture ${index + 1} of ${total}… ${Math.round(p * 100)}%`)));
+            rows = parseLogbookText(await reader.read(item.file), { defaultYear });
+          } catch (err) {
+            readerError = err.message || "The picture could not be read automatically.";
+          }
+        }
+        const span = dateSpan(rows);
+        const from = dateFrom || (span ? span.from : "");
+        const to = dateTo || (dateFrom ? dateFrom : span ? span.to : "");
         try {
-          await uploadLogbookImage(state.user.uid, item.file, { dateFrom, dateTo, remarks: form.remarks.value.trim() });
+          label.textContent = `Uploading picture ${index + 1} of ${total}…`;
+          await uploadLogbookImage(state.user.uid, item.file, { dateFrom: from, dateTo: to, remarks });
           done++;
-          URL.revokeObjectURL(item.url);
+          urlsToFree.push(item.url);
           pending = pending.filter((p) => p !== item);
           pendingEl.innerHTML = pendingHtml();
+          if (rows.length) groups.push({ label: item.file.name, imageUrl: item.url, rows });
         } catch (err) {
           failed.push(friendlyError(err));
         }
       }
+      if (reader) await reader.close().catch(() => {});
+
       busy = false;
       submit.disabled = false;
       submit.classList.remove("loading");
-      label.textContent = "Upload pictures";
-      if (done) toast(`${pluralize(done, "picture", "pictures")} uploaded. Remember to encode the hours.`, "success");
+      label.textContent = "Upload & read dates";
+      const freeUrls = () => urlsToFree.forEach((u) => URL.revokeObjectURL(u));
+
+      if (done) toast(`${pluralize(done, "picture", "pictures")} uploaded.`, "success");
       if (failed.length) showError(failed[0]);
       else form.reset();
+      syncAuto();
+
+      if (groups.length) {
+        openReviewModal({ groups, onClose: freeUrls });
+      } else {
+        freeUrls();
+        if (done && auto) {
+          showError(
+            readerError ||
+              "No dates were found in the picture. Open “Edit” on the picture to set its dates, or encode the days by hand in Previous OJT Records."
+          );
+        }
+      }
+    });
+
+    // read a picture that was uploaded earlier
+    delegate(root, "click", "[data-scan]", async (e, btn) => {
+      const u = state.uploads.find((x) => x.id === btn.dataset.scan);
+      if (!u || busy) return;
+      busy = true;
+      btn.disabled = true;
+      const original = btn.innerHTML;
+      let reader = null;
+      try {
+        btn.textContent = "Reading…";
+        const url = await getFullImageUrl(u);
+        const blob = await (await fetch(url)).blob();
+        const file = new File([blob], u.fileName || "logbook.jpg", { type: blob.type || "image/jpeg" });
+        reader = await openReader((p) => (btn.textContent = `Reading… ${Math.round(p * 100)}%`));
+        const rows = parseLogbookText(await reader.read(file), { defaultYear: Number((u.dateFrom || todayStr()).slice(0, 4)) });
+        const span = dateSpan(rows);
+        if (!rows.length) {
+          toast("No dates could be read from this picture. Encode the days by hand instead.", "info");
+        } else {
+          if (!u.dateFrom && span) await dbApi.saveUploadDoc(u.id, { dateFrom: span.from, dateTo: span.to });
+          const imageUrl = URL.createObjectURL(blob);
+          openReviewModal({ groups: [{ label: u.fileName || "Logbook picture", imageUrl, rows }], onClose: () => URL.revokeObjectURL(imageUrl) });
+        }
+      } catch (err) {
+        toast(friendlyError(err) || "Could not read this picture.", "error");
+      } finally {
+        if (reader) await reader.close().catch(() => {});
+        busy = false;
+        btn.disabled = false;
+        btn.innerHTML = original;
+      }
     });
 
     // gallery actions

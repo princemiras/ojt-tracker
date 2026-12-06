@@ -5,6 +5,6 @@
   "type": "module",
   "description": "OJT Hours Monitoring and Tracking Web Application (HTML, CSS, Vanilla JS, Firebase)",
   "scripts": {
-    "test": "node --test tests/calc.test.mjs"
+    "test": "node --test tests/calc.test.mjs tests/logbookParser.test.mjs"
   }
 }

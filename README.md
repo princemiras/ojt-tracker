@@ -26,6 +26,9 @@ ojt-tracker/
 │   ├── store.js            Holds all data and recalculates totals whenever data changes
 │   ├── db.js               Every Firestore read/write
 │   ├── storageService.js   Picture validation, shrinking, upload, replace, delete
+│   ├── ocr.js              Reads text from a logbook / DTR picture (Tesseract.js, in the browser)
+│   ├── logbookParser.js    Turns the text into dates + time in / time out
+│   ├── reviewModal.js      "Review detected attendance" pop-up (check, correct, then save)
 │   ├── recordForm.js       The attendance form (used by Add, Previous Records and Edit)
 │   ├── recordViews.js      Table rows, mobile cards, details pop-up, delete flow
 │   ├── ui.js               Toasts, pop-ups, confirm dialogs, lightbox, charts
@@ -42,7 +45,8 @@ ojt-tracker/
 │       ├── settings.js       OJT Settings
 │       └── profile.js        My Profile (+ dark mode, change password)
 └── tests/
-    └── calc.test.mjs       21 automatic tests of the calculation engine
+    ├── calc.test.mjs           21 automatic tests of the calculation engine
+    └── logbookParser.test.mjs  13 automatic tests of the date/time reader
 ```
 
 Logout is the last item in the menu (it asks for confirmation, then signs you out).
@@ -107,12 +111,31 @@ Either way: the app first shrinks big phone photos, accepts JPG, JPEG, PNG and W
 
 ---
 
+## 4b. Automatic reading of dates and times from logbook / DTR pictures
+
+In **Logbook / DTR Uploads**, leave **"Read dates and times from the picture automatically"** ticked and press **Upload & read dates**. You do not have to type the dates.
+
+1. The picture is read inside your browser (Tesseract.js, free). The first time it downloads the reading tool (a few MB, needs internet); after that your browser keeps it.
+2. The website finds the dates and the time in / time out on each line. A line with 4 times (AM in, AM out, PM in, PM out) uses the first and the last.
+3. A pop-up, **Review detected attendance**, shows every day it found. **Nothing is saved yet.** Correct anything that is wrong, untick days you do not want, add a missing day, then press **Save selected records**.
+4. Saved days become **Previous OJT Records** and are counted in your total. The picture's "covers from / until" dates are filled in for you.
+5. Days that already exist are marked "Already recorded" and cannot be saved twice.
+6. Uploaded earlier without reading? Press **Read dates** on the picture's card.
+
+Good to know:
+- It works best on **printed** dates and clear, straight, well-lit photos. **Handwriting is often read wrongly**, so always compare each row with the picture (tap the small picture in the pop-up to enlarge it).
+- If a time has no AM/PM, the website guesses (time in = morning, time out = afternoon) and shows a yellow "AM/PM guessed" tag.
+- If the year is not written, it uses the year of the upload date and shows "year guessed".
+- **Manual entry stays manual:** Add Attendance and Previous OJT Records still ask you for the date yourself.
+
+---
+
 ## 5. Run and test the app
 
 1. In VS Code, right-click **`index.html`** → **Open with Live Server**. The browser opens at `http://127.0.0.1:5500/index.html`.
 2. Click **Register**, fill in the form (password at least 8 characters), click **Create account**. You land on the dashboard.
 3. Test on your phone: connect it to the same Wi-Fi as your computer, find your computer's IP (Windows: `ipconfig`, look for IPv4, e.g. `192.168.1.5`) and open `http://192.168.1.5:5500/index.html`. "Take photo" opens the camera, "Choose from gallery" opens your photos.
-4. Run the calculation tests (needs Node.js, optional): open **Terminal → New Terminal** in VS Code and run `npm test`. All 21 tests should pass.
+4. Run the automatic tests (needs Node.js, optional): open **Terminal → New Terminal** in VS Code and run `npm test`. All 34 tests should pass.
 
 ### Sample data to prove the calculations (Add Attendance page, default settings)
 
