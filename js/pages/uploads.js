@@ -16,7 +16,7 @@ import {
   getFullImageUrl,
 } from "../storageService.js";
 import * as dbApi from "../db.js";
-import { openReader } from "../ocr.js";
+import { openReader, preloadReader } from "../ocr.js";
 import { parseLogbookText, dateSpan } from "../logbookParser.js";
 import { openReviewModal } from "../reviewModal.js";
 
@@ -174,6 +174,7 @@ export default {
 
     function addFiles(fileList) {
       const problems = [];
+      if (form.autoRead.checked) preloadReader();
       for (const file of fileList) {
         const problem = validateFile(file);
         if (problem) problems.push(problem);
@@ -244,32 +245,52 @@ export default {
       let reader = null;
       let readerError = "";
 
-      for (const [index, item] of [...pending].entries()) {
-        let rows = [];
-        if (auto && !readerError) {
-          try {
-            label.textContent = `Reading picture ${index + 1} of ${total}…`;
-            reader = reader || (await openReader((p) => (label.textContent = `Reading picture ${index + 1} of ${total}… ${Math.round(p * 100)}%`)));
-            rows = parseLogbookText(await reader.read(item.file), { defaultYear });
-          } catch (err) {
-            readerError = err.message || "The picture could not be read automatically.";
-          }
-        }
-        const span = dateSpan(rows);
-        const from = dateFrom || (span ? span.from : "");
-        const to = dateTo || (dateFrom ? dateFrom : span ? span.to : "");
+      // Pictures are processed 3 at a time (read + upload together), so many pictures stay fast.
+      const items = [...pending];
+      const lanes = Math.min(3, items.length);
+      const found = new Array(items.length).fill(null);
+      let finished = 0;
+      let cursor = 0;
+      const showStatus = () => (label.textContent = `Processing ${finished} of ${total} pictures…`);
+      showStatus();
+      if (auto) {
         try {
-          label.textContent = `Uploading picture ${index + 1} of ${total}…`;
-          await uploadLogbookImage(state.user.uid, item.file, { dateFrom: from, dateTo: to, remarks });
-          done++;
-          urlsToFree.push(item.url);
-          pending = pending.filter((p) => p !== item);
-          pendingEl.innerHTML = pendingHtml();
-          if (rows.length) groups.push({ label: item.file.name, imageUrl: item.url, rows });
+          reader = await openReader(null, { workers: lanes });
         } catch (err) {
-          failed.push(friendlyError(err));
+          readerError = err.message || "The picture could not be read automatically.";
         }
       }
+      const runLane = async () => {
+        while (cursor < items.length) {
+          const index = cursor++;
+          const item = items[index];
+          let rows = [];
+          if (reader && !readerError) {
+            try {
+              rows = parseLogbookText(await reader.read(item.file), { defaultYear });
+            } catch (err) {
+              readerError = err.message || "The picture could not be read automatically.";
+            }
+          }
+          const span = dateSpan(rows);
+          const from = dateFrom || (span ? span.from : "");
+          const to = dateTo || (dateFrom ? dateFrom : span ? span.to : "");
+          try {
+            await uploadLogbookImage(state.user.uid, item.file, { dateFrom: from, dateTo: to, remarks });
+            done++;
+            urlsToFree.push(item.url);
+            pending = pending.filter((p) => p !== item);
+            pendingEl.innerHTML = pendingHtml();
+            if (rows.length) found[index] = { label: item.file.name, imageUrl: item.url, rows };
+          } catch (err) {
+            failed.push(friendlyError(err));
+          }
+          finished++;
+          showStatus();
+        }
+      };
+      await Promise.all(Array.from({ length: lanes }, runLane));
+      found.forEach((g) => g && groups.push(g));
       if (reader) await reader.close().catch(() => {});
 
       busy = false;

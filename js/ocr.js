@@ -47,7 +47,7 @@ async function preprocess(file) {
   const img = await loadBitmap(file);
   const longest = Math.max(img.naturalWidth, img.naturalHeight);
   let scale = 1;
-  if (longest > 2400) scale = 2400 / longest; // big phone photos: shrink (faster)
+  if (longest > 2000) scale = 2000 / longest; // big phone photos: shrink (faster)
   else if (longest < 1400) scale = Math.min(2, 1800 / longest); // small screenshots: enlarge
   const w = Math.round(img.naturalWidth * scale);
   const h = Math.round(img.naturalHeight * scale);
@@ -96,27 +96,49 @@ async function preprocess(file) {
   return canvas;
 }
 
+/** Starts downloading the reading tool early (e.g. as soon as pictures are chosen). */
+export function preloadReader() {
+  return loadTesseract().catch(() => {});
+}
+
 /**
- * Opens a reader that can read several pictures with one download of the tool.
- * onProgress(0..1) is called while a picture is being read.
+ * Opens a reader that can read several pictures AT THE SAME TIME
+ * (a small pool of workers, one download of the tool).
+ * onProgress(0..1) is called while pictures are being read.
  * Usage:  const reader = await openReader(cb);  const text = await reader.read(file);  await reader.close();
  */
-export async function openReader(onProgress) {
+export async function openReader(onProgress, { workers = 1 } = {}) {
   await loadTesseract();
-  const worker = await window.Tesseract.createWorker("eng", 1, {
-    logger: (m) => {
-      if (m.status === "recognizing text" && onProgress) onProgress(m.progress);
-    },
-  });
-  await worker.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" });
+  const count = Math.max(1, Math.min(4, workers));
+  const pool = await Promise.all(
+    Array.from({ length: count }, async () => {
+      const w = await window.Tesseract.createWorker("eng", 1, {
+        logger: (m) => {
+          if (m.status === "recognizing text" && onProgress) onProgress(m.progress);
+        },
+      });
+      await w.setParameters({ tessedit_pageseg_mode: "6", preserve_interword_spaces: "1" });
+      return w;
+    })
+  );
+  const free = [...pool];
+  const waiting = [];
+  const acquire = () => (free.length ? Promise.resolve(free.pop()) : new Promise((r) => waiting.push(r)));
+  const release = (w) => (waiting.length ? waiting.shift()(w) : free.push(w));
   return {
+    size: count,
     async read(file) {
-      const canvas = await preprocess(file);
-      const { data } = await worker.recognize(canvas);
-      return data.text || "";
+      const canvas = await preprocess(file); // preparing can overlap with other pictures being read
+      const w = await acquire();
+      try {
+        const { data } = await w.recognize(canvas);
+        return data.text || "";
+      } finally {
+        release(w);
+      }
     },
     close() {
-      return worker.terminate();
+      return Promise.all(pool.map((w) => w.terminate()));
     },
   };
 }
