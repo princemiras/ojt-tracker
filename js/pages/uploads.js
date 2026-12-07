@@ -22,6 +22,7 @@ import { openReviewModal } from "../reviewModal.js";
 
 let pending = []; // [{ file, url }]
 let busy = false;
+let autoScanOld = null; // set by mount(): reads old pictures that have no dates yet, by itself
 
 function sortedUploads() {
   return [...state.uploads].sort((a, b) => {
@@ -149,8 +150,10 @@ export default {
   render,
   refresh(root) {
     root.querySelector("[data-gallery]").innerHTML = galleryHtml();
+    if (autoScanOld) autoScanOld();
   },
   destroy() {
+    autoScanOld = null;
     clearPending();
   },
   mount(root) {
@@ -360,6 +363,55 @@ export default {
         btn.innerHTML = original;
       }
     });
+
+    // AUTOMATIC: pictures uploaded earlier that still have no dates are read by themselves (once each)
+    const SCANNED_KEY = "ojt-auto-scanned";
+    const scannedIds = () => {
+      try { return new Set(JSON.parse(localStorage.getItem(SCANNED_KEY) || "[]")); } catch { return new Set(); }
+    };
+    const markScanned = (id) => {
+      try { const set = scannedIds(); set.add(id); localStorage.setItem(SCANNED_KEY, JSON.stringify([...set])); } catch { /* ignore */ }
+    };
+    let scanning = false;
+    autoScanOld = async () => {
+      if (scanning || busy || !state.user) return;
+      const done = scannedIds();
+      const todo = state.uploads.filter((u) => !u.dateFrom && !done.has(u.id));
+      if (!todo.length) return;
+      scanning = true;
+      busy = true;
+      const note = root.querySelector("[data-error]");
+      const groups = [];
+      const urls = [];
+      let reader = null;
+      try {
+        reader = await openReader(null, { workers: Math.min(2, todo.length) });
+        let n = 0;
+        for (const u of todo) {
+          n++;
+          if (note) { note.hidden = false; note.textContent = `Reading dates from earlier pictures… ${n} of ${todo.length}`; }
+          try {
+            const blob = await (await fetch(await getFullImageUrl(u))).blob();
+            const file = new File([blob], u.fileName || "logbook.jpg", { type: blob.type || "image/jpeg" });
+            const rows = parseLogbookText(await reader.read(file), { defaultYear: new Date().getFullYear() });
+            const span = dateSpan(rows);
+            markScanned(u.id);
+            if (rows.length) {
+              if (span) await dbApi.saveUploadDoc(u.id, { dateFrom: span.from, dateTo: span.to });
+              const imageUrl = URL.createObjectURL(blob);
+              urls.push(imageUrl);
+              groups.push({ label: u.fileName || "Logbook picture", imageUrl, rows });
+            }
+          } catch { /* skip this picture, keep going */ }
+        }
+      } catch { /* reader could not start (offline?) - will try again next visit */ }
+      if (reader) await reader.close().catch(() => {});
+      if (note) { note.hidden = true; note.textContent = ""; }
+      busy = false;
+      scanning = false;
+      if (groups.length) openReviewModal({ groups, onClose: () => urls.forEach((x) => URL.revokeObjectURL(x)) });
+    };
+    setTimeout(() => autoScanOld && autoScanOld(), 1200);
 
     // gallery actions
     delegate(root, "click", "[data-view]", (e, btn) => openLightbox(sortedUploads(), Number(btn.dataset.view)));
