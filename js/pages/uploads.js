@@ -172,6 +172,7 @@ export default {
       errorEl.hidden = !m;
     };
 
+    let rerun = false;
     function addFiles(fileList) {
       const problems = [];
       if (form.autoRead.checked) preloadReader();
@@ -182,6 +183,11 @@ export default {
       }
       pendingEl.innerHTML = pendingHtml();
       showError(problems.join(" "));
+      // automatic: as soon as pictures are chosen, read + upload them (no button needed)
+      if (form.autoRead.checked && pending.length) {
+        if (busy) rerun = true;
+        else setTimeout(() => !busy && pending.length && form.requestSubmit(), 150);
+      }
     }
 
     delegate(root, "click", "[data-pick]", (e, btn) => {
@@ -298,6 +304,11 @@ export default {
       submit.classList.remove("loading");
       label.textContent = "Upload & read dates";
       const freeUrls = () => urlsToFree.forEach((u) => URL.revokeObjectURL(u));
+
+      if (rerun && pending.length) {
+        rerun = false;
+        setTimeout(() => !busy && pending.length && form.requestSubmit(), 300);
+      }
 
       if (done) toast(`${pluralize(done, "picture", "pictures")} uploaded.`, "success");
       if (failed.length) showError(failed[0]);
