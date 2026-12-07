@@ -7,12 +7,13 @@
    ===================================================================== */
 
 export const firebaseConfig = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "PASTE_YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "PASTE_YOUR_PROJECT_ID",
-  storageBucket: "PASTE_YOUR_PROJECT_ID.firebasestorage.app",
-  messagingSenderId: "PASTE_YOUR_SENDER_ID",
-  appId: "PASTE_YOUR_APP_ID",
+  apiKey: "AIzaSyDmcEDzT7Ix5OnkOk0vz7QiGaXXbQftD1Y",
+  authDomain: "ojt-tracker-ab3d7.firebaseapp.com",
+  projectId: "ojt-tracker-ab3d7",
+  storageBucket: "ojt-tracker-ab3d7.firebasestorage.app",
+  messagingSenderId: "44351382406",
+  appId: "1:44351382406:web:0afd582b038de631064207",
+  measurementId: "G-M3DDW65TJJ"
 };
 
 /* ---------------------------------------------------------------------
@@ -29,7 +30,7 @@ export const firebaseConfig = {
    You can switch later; pictures saved in one mode stay readable in
    the other mode.
    --------------------------------------------------------------------- */
-export const USE_FIREBASE_STORAGE = true;
+export const USE_FIREBASE_STORAGE = false;
 
 /** True once you have pasted real Firebase values above. */
 export function isFirebaseConfigured() {
